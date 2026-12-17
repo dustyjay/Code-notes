@@ -2,9 +2,10 @@ import { Module } from '@nestjs/common';
 import { NotesController } from './notes.controller';
 import { NotesService } from './notes.service';
 import { AuthModule } from '../auth/auth.module';
+import { PrismaModule } from 'src/prisma/prisma.module';
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, PrismaModule],
   controllers: [NotesController],
   providers: [NotesService],
 })
-export class NotesModule {}
+export class NotesModule { }

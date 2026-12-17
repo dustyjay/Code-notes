@@ -1,15 +1,21 @@
-import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
+import { Logger } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
 
+interface JwtPayload {
+  sub: string
+  email: string
+}
+
 @Injectable()
 export class AuthService {
+  private logger = new Logger(AuthService.name);
   constructor(
     private prisma: PrismaService,
     private jwt: JwtService,
-    private config: ConfigService,
   ) { }
 
   async register (input: { name: string; email: string; password: string }) {
@@ -24,7 +30,8 @@ export class AuthService {
       },
       select: { id: true, name: true, email: true, createdAt: true },
     });
-    return user;
+    const token = await this.issueToken({ id: user.id, email: user.email });
+    return { user, token };
   }
 
   async validateCredentials (emailInput: string, password: string) {
@@ -32,22 +39,44 @@ export class AuthService {
       where: { email: emailInput.trim().toLowerCase() },
     });
     if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
-      throw new UnauthorizedException('Invalid email or password');
+      throw new BadRequestException('Invalid email or password');
     }
-    return { id: user.id, name: user.name, email: user.email };
+    const token = await this.issueToken({ id: user.id, email: user.email });
+    this.logger.log(`User ${user.email} successfully validated`);
+    return { user: { id: user.id, name: user.name, email: user.email }, token };
+  }
+  /**
+   * Verify and decode JWT token
+   */
+  async verifyToken (token: string): Promise<JwtPayload> {
+    try {
+      return this.jwt.verify(token);
+    } catch (error) {
+      throw new UnauthorizedException('Invalid or expired token');
+    }
   }
 
   async issueToken (user: { id: string; email: string }) {
-    return this.jwt.signAsync(
+    return this.jwt.sign(
       { sub: user.id, email: user.email },
-      { secret: this.config.getOrThrow<string>('JWT_SECRET'), expiresIn: '7d' },
+      { expiresIn: '7d' },
     );
   }
 
-  async getPublicUser (userId: string) {
-    return this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { id: true, name: true, email: true, createdAt: true },
-    });
+  async validateUser (id: string) {
+    try {
+      const user = await this.prisma.user.findFirst({
+        where: { id },
+        select: { id: true, name: true, email: true, createdAt: true },
+      });
+      if (!user) throw new UnauthorizedException('Invalid user');
+      return user;
+    } catch (error: any) {
+      this.logger.error("CODE:", error.code);
+      this.logger.error("META:", JSON.stringify(error.meta));
+      this.logger.error("FULL:", error.message);
+      this.logger.error(`Failed to validate user with id ${id}`, error instanceof Error ? error.stack : undefined);
+      throw new UnauthorizedException('Invalid user');
+    }
   }
 }

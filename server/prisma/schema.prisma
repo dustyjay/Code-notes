@@ -34,6 +34,7 @@ model User {
 model Workspace {
   id           String            @id @default(cuid())
   name         String
+  description  String?
   ownerId      String
   joinCodeHash String            @unique
   createdAt    DateTime          @default(now())
@@ -63,6 +64,7 @@ model Note {
   id          String    @id @default(cuid())
   workspaceId String
   title       String
+  content     String?
   createdById String
   updatedById String?
   createdAt   DateTime  @default(now())

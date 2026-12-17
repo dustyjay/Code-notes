@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { WorkspaceRole } from '../generated/prisma/client';
 import { createHmac, randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { CreateWorkspaceDto, UpdateWorkspaceDto } from './dto';
 
 @Injectable()
 export class WorkspacesService {
@@ -30,11 +31,12 @@ export class WorkspacesService {
     return membership;
   }
 
-  async create (userId: string, name: string) {
+  async create (userId: string, dto: CreateWorkspaceDto) {
     const code = this.generateCode();
     const workspace = await this.prisma.workspace.create({
       data: {
-        name: name.trim(),
+        name: dto.name.trim(),
+        description: dto.description?.trim(),
         ownerId: userId,
         joinCodeHash: this.hashCode(code),
         members: { create: { userId, role: WorkspaceRole.OWNER } },
@@ -52,7 +54,7 @@ export class WorkspacesService {
       where: { members: { some: { userId } } },
       orderBy: { updatedAt: 'desc' },
       select: {
-        id: true, name: true, ownerId: true, createdAt: true, updatedAt: true,
+        id: true, name: true, ownerId: true, createdAt: true, updatedAt: true, description: true,
         _count: { select: { members: true, notes: true } },
         members: { where: { userId }, select: { role: true } },
       },
@@ -64,19 +66,22 @@ export class WorkspacesService {
     return this.prisma.workspace.findUnique({
       where: { id: workspaceId },
       select: {
-        id: true, name: true, ownerId: true, createdAt: true, updatedAt: true,
+        id: true, name: true, ownerId: true, createdAt: true, updatedAt: true, description: true,
         _count: { select: { members: true, notes: true } },
         members: { select: { userId: true, role: true, user: { select: { id: true, name: true, email: true } } } },
       },
     });
   }
 
-  async rename (userId: string, workspaceId: string, name: string) {
+  async update (userId: string, workspaceId: string, dto: UpdateWorkspaceDto) {
     await this.owner(workspaceId, userId);
     return this.prisma.workspace.update({
       where: { id: workspaceId },
-      data: { name: name.trim() },
-      select: { id: true, name: true, ownerId: true, updatedAt: true },
+      data: {
+        ...(dto.name !== undefined && { name: dto.name.trim() }),
+        ...(dto.description !== undefined && { description: dto.description.trim() })
+      },
+      select: { id: true, name: true, description: true, ownerId: true, updatedAt: true },
     });
   }
 
